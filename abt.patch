@@ -1,0 +1,359 @@
+diff --git a/cmake/ios/App.cmake b/cmake/ios/App.cmake
+index 5a661f3..36ff8e8 100644
+--- a/cmake/ios/App.cmake
++++ b/cmake/ios/App.cmake
+@@ -45,7 +45,7 @@ set_target_properties(xenia-app PROPERTIES
+   OUTPUT_NAME "XeniOS"
+   SKIP_BUILD_RPATH TRUE
+   MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info_ios.plist"
+-  MACOSX_BUNDLE_BUNDLE_NAME "XeniOS"
++  MACOSX_BUNDLE_BUNDLE_NAME "ABT"
+   MACOSX_BUNDLE_GUI_IDENTIFIER "com.xenios"
+   # Placeholders: tools/build_apple_release.sh stamps release builds.
+   MACOSX_BUNDLE_BUNDLE_VERSION "1"
+diff --git a/src/xenia/ui/ios/CMakeLists.txt b/src/xenia/ui/ios/CMakeLists.txt
+index 6b5088b..fceea97 100644
+--- a/src/xenia/ui/ios/CMakeLists.txt
++++ b/src/xenia/ui/ios/CMakeLists.txt
+@@ -1,6 +1,8 @@
+ add_library(xenia-ui-ios STATIC)
+ 
+ target_sources(xenia-ui-ios PRIVATE
++  app/duo_player.h
++  app/duo_player.mm
+   app/ios_controller_navigation_coordinator.h
+   app/ios_controller_navigation_coordinator.mm
+   app/ios_app_delegate.h
+diff --git a/src/xenia/ui/ios/app/ios_main_view_controller.mm b/src/xenia/ui/ios/app/ios_main_view_controller.mm
+index 5e61ccf..43b8330 100644
+--- a/src/xenia/ui/ios/app/ios_main_view_controller.mm
++++ b/src/xenia/ui/ios/app/ios_main_view_controller.mm
+@@ -9,6 +9,7 @@
+ 
+ #import "xenia/ui/ios/app/ios_main_view_controller.h"
+ #import "xenia/ui/ios/app/ios_main_view_controller_private.h"
++#import "xenia/ui/ios/app/duo_player.h"
+ 
+ #import <GameController/GameController.h>
+ #import <Network/Network.h>
+@@ -368,6 +369,7 @@ static bool XeCanInterpret() {
+ 
+ @implementation XeniaViewController {
+   std::vector<IOSDiscoveredGame> discovered_games_;
++  DuoStartView* duo_start_view_;  // retained by the launcher it covers
+   // The Picture setting's banners: a second's tick while a game runs, the level last told, when
+   // the view last changed size (a level change is told once that settles), and the slow watch.
+   NSTimer* picture_timer_;
+@@ -1768,6 +1770,42 @@ static bool XeJITUsable() {
+   [self refreshDashboardTiles];
+   [self.launcherOverlayView setJITTurnsOnInApp:[XeniaIOSBuiltInJIT isReadyToUse]];
+   self.launcherOverlayView.addMenu = [self libraryAddMenu];
++
++  // ABT's start screen covers the library, and comes and goes with it.
++  duo_start_view_ = [[[DuoStartView alloc] initWithHost:self] autorelease];
++  duo_start_view_.frame = self.launcherOverlayView.bounds;
++  duo_start_view_.autoresizingMask =
++      UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
++  duo_start_view_.layer.zPosition = 1000.0;
++  [self.launcherOverlayView addSubview:duo_start_view_];
++}
++
++- (NSInteger)duoGameIndex {
++  for (size_t i = 0; i < discovered_games_.size(); ++i) {
++    if (discovered_games_[i].title_id == kDuoGameTitleId) {
++      return static_cast<NSInteger>(i);
++    }
++  }
++  return NSNotFound;
++}
++
++- (void)duoRefresh {
++  const NSInteger index = [self duoGameIndex];
++  if (index != NSNotFound) {
++    [duo_start_view_ setGameState:DuoGameStateReady
++                            title:ToNSString(discovered_games_[index].title)];
++  } else {
++    [duo_start_view_
++        setGameState:discovered_games_.empty() ? DuoGameStateNone : DuoGameStateWrongGame
++               title:nil];
++  }
++}
++
++- (void)duoPlay {
++  const NSInteger index = [self duoGameIndex];
++  if (index != NSNotFound) {
++    [self launchGameAtIndex:static_cast<NSUInteger>(index)];
++  }
+ }
+ 
+ - (void)addGamesTapped {
+@@ -3365,6 +3403,7 @@ static bool XeJITUsable() {
+ 
+ - (void)updateJITStatusIndicator {
+   [self.launcherOverlayView setJITAcquired:self.jitAcquired];
++  [duo_start_view_ setJITOn:self.jitAcquired];
+   if (self.jitAcquired) {
+     [self.launcherOverlayView
+         setJITStatusText:NSLocalizedString(@"JIT Enabled", @"Launcher status: JIT is enabled")];
+@@ -3676,6 +3715,7 @@ static bool XeJITUsable() {
+   xe::ui::PublishIOSLibraryToDashboard(discovered_games_);
+ 
+   [self refreshLauncherGameSnapshots];
++  [self duoRefresh];
+   NSInteger focused_game_index = self.controllerNavigationCoordinator.focusedGameIndex;
+   if (discovered_games_.empty()) {
+     focused_game_index = -1;
+@@ -6521,6 +6561,12 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
+                  self.touchControlsOverlay xeniaTouchUsesAnchoredPlacement];
+ }
+ 
++// A Duo's inner screen held so that it folds across the middle: much wider for its height than
++// any other upright phone (626 x 890 points).
++static BOOL DuoIsInnerScreenUpright(CGSize size) {
++  return size.width >= 560.0 && size.height >= size.width && size.height <= size.width * 1.6;
++}
++
+ - (void)applyMetalViewLayout {
+   if (!self.metalView) {
+     return;
+@@ -6550,7 +6596,10 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
+         const CGFloat above =
+             xe::ui::TouchUprightPictureHeightAboveControls(parent, self.view.safeAreaInsets);
+         if (above >= parent.size.width * 9.0 / 16.0) {
+-          height = XeniaIOSUprightFillHeightForPictureHeight(parent.size, above);
++          height = XeniaIOSUprightFillHeightForPictureHeight(
++              parent.size, DuoIsInnerScreenUpright(parent.size)
++                               ? MIN(above, parent.size.height * 0.5 - self.view.safeAreaInsets.top)
++                               : above);
+         }
+       }
+       fill_aspect = XeniaIOSUprightFillAspect(parent.size, height);
+@@ -6594,9 +6643,16 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
+   }
+   // The built-in touch layouts keep their upright controls below the picture.
+   if (self.touchControlsOverlay) {
++    CGRect picture_area = frame;
++    if (!on_external_display && DuoIsInnerScreenUpright(parent.size) &&
++        CGRectGetMaxY(frame) < CGRectGetMidY(parent)) {
++      // Half-folded, the fold is the middle: the controls start below it, not on it.
++      picture_area.size.height = CGRectGetMidY(parent) - CGRectGetMinY(frame);
++    }
+     self.touchControlsOverlay.pictureFrame =
+-        on_external_display ? CGRectZero
+-                            : [self.touchControlsOverlay convertRect:frame fromView:self.view];
++        on_external_display
++            ? CGRectZero
++            : [self.touchControlsOverlay convertRect:picture_area fromView:self.view];
+     [self.touchControlsOverlay layoutIfNeeded];
+   }
+   // The frame rate counter, clear of the touch controls where they now are.
+diff --git a/src/xenia/ui/ios/app/ios_main_view_controller_private.h b/src/xenia/ui/ios/app/ios_main_view_controller_private.h
+index a0f1705..ff12c84 100644
+--- a/src/xenia/ui/ios/app/ios_main_view_controller_private.h
++++ b/src/xenia/ui/ios/app/ios_main_view_controller_private.h
+@@ -122,6 +122,8 @@
+ - (void)convertSuggestedGames;
+ - (void)dismissZarSuggestion;
+ - (void)launchGameAtIndex:(NSUInteger)index;
++// ABT: starts its one game.
++- (void)duoPlay;
+ - (void)presentGameActionsSheetForIndex:(size_t)game_index;
+ - (void)presentGameSettingsSheetForIndex:(size_t)game_index;
+ - (void)presentGameTouchLayoutSheetForIndex:(size_t)game_index;
+diff --git a/src/xenia/ui/ios/touch/touch_layout_library_ios.h b/src/xenia/ui/ios/touch/touch_layout_library_ios.h
+index 4da6237..9570825 100644
+--- a/src/xenia/ui/ios/touch/touch_layout_library_ios.h
++++ b/src/xenia/ui/ios/touch/touch_layout_library_ios.h
+@@ -28,6 +28,10 @@ inline constexpr const char* kOfficialTouchLayoutActionAdventureLocalID = "actio
+ inline constexpr const char* kOfficialTouchLayoutArcadeDpadLocalID = "arcade_dpad";
+ inline constexpr const char* kOfficialTouchLayoutDrivingLocalID = "driving";
+ inline constexpr const char* kOfficialTouchLayoutMinimalStarterLocalID = "minimal_starter";
++// ABT's three controller layouts.
++inline constexpr const char* kOfficialTouchLayoutDuoXboxOneLocalID = "duo_xbox_one";
++inline constexpr const char* kOfficialTouchLayoutDuoXbox360LocalID = "duo_xbox_360";
++inline constexpr const char* kOfficialTouchLayoutDuoPS5LocalID = "duo_ps5";
+ inline constexpr const char* kTouchLayoutAssignmentSection = "TouchLayoutAssignment";
+ 
+ struct IOSTouchLocalLayoutInfo {
+diff --git a/src/xenia/ui/ios/touch/touch_layout_library_ios.mm b/src/xenia/ui/ios/touch/touch_layout_library_ios.mm
+index 85ad786..db4f390 100644
+--- a/src/xenia/ui/ios/touch/touch_layout_library_ios.mm
++++ b/src/xenia/ui/ios/touch/touch_layout_library_ios.mm
+@@ -225,6 +225,64 @@ void AddMinimalStarterControls(IOSTouchLayoutModel* layout) {
+         true}});
+ }
+ 
++// ABT: whole pads, with both sticks, the D-pad and both stick clicks. The game sees an
++// Xbox 360 pad whichever is chosen; only the places and the names on the buttons differ.
++void AddDuoControls(IOSTouchLayoutModel* layout) {
++  AddMoveStick(layout, false);
++  IOSTouchControlDefinition look =
++      CreateDefaultIOSTouchControlDefinition(IOSTouchControlType::kMoveStick);
++  look.identifier = "look_stick";
++  look.action = IOSTouchAction::kLook;
++  look.visual_opacity = 0.78f;
++  layout->controls.push_back(std::move(look));
++  AddSystemButtons(layout);
++  AddShoulderPair(layout);
++  AddTriggers(layout, 240, 244, false);
++  AddFaceDiamond(layout);
++  AddDpadCross(layout);
++  AddButtons(layout,
++             {{"left_thumb_button", IOSTouchAction::kLeftThumb, 235, IOSTouchTintStyle::kSlate},
++              {"right_thumb_button", IOSTouchAction::kRightThumb, 235, IOSTouchTintStyle::kSlate}});
++}
++
++void NameDuoControl(IOSTouchLayoutModel* layout, const char* identifier, const char* label) {
++  for (auto& control : layout->controls) {
++    if (control.identifier == identifier) {
++      SetIOSTouchControlCustomLabel(label, &control);
++    }
++  }
++}
++
++void AddDuoXboxOneControls(IOSTouchLayoutModel* layout) {
++  AddDuoControls(layout);
++  NameDuoControl(layout, "back_button", "View");
++  NameDuoControl(layout, "start_button", "Menu");
++}
++
++void AddDuoXbox360Controls(IOSTouchLayoutModel* layout) {
++  AddDuoControls(layout);
++  NameDuoControl(layout, "back_button", "Back");
++  NameDuoControl(layout, "start_button", "Start");
++}
++
++void AddDuoPS5Controls(IOSTouchLayoutModel* layout) {
++  AddDuoControls(layout);
++  constexpr std::pair<const char*, const char*> kNames[] = {
++      {"jump_button", "\u2715"},         {"melee_button", "\u25CB"},
++      {"reload_button", "\u25A1"},       {"swap_button", "\u25B3"},
++      {"left_bumper_button", "L1"},      {"right_bumper_button", "R1"},
++      {"aim_button", "L2"},              {"fire_button", "R2"},
++      {"left_thumb_button", "L3"},       {"right_thumb_button", "R3"},
++      {"back_button", "Create"},         {"start_button", "Options"},
++  };
++  for (const auto& [identifier, label] : kNames) {
++    NameDuoControl(layout, identifier, label);
++  }
++  // An Xbox 360 pad has no touch pad, so it is a second Back.
++  AddButtons(layout, {{"touch_pad_button", IOSTouchAction::kBack, 230, IOSTouchTintStyle::kSlate,
++                       IOSTouchControlShape::kRoundedRect, false, "Touch pad"}});
++}
++
+ // Where the built-in layouts put their controls, the PlayStation app's way: each control's centre
+ // so many units (about a face button across) from the corner, edge or middle it keeps to, and its
+ // size in units. Upright the units are of the controls area under the picture, 7.7 across; sideways
+@@ -321,7 +379,47 @@ AnchoredPlaces OfficialPlaces(const std::string& id, bool portrait) {
+   const AnchoredPlace move = portrait
+                                  ? AnchoredPlace{"move_stick", -1, 1, 1.75f, -1.75f, 2.8f, 2.8f}
+                                  : AnchoredPlace{"move_stick", -1, 1, 1.85f, -1.85f, 3.2f, 3.2f};
+-  if (id == kOfficialTouchLayoutFPSCompactLocalID || id == kOfficialTouchLayoutFPSFullLocalID) {
++  if (id == kOfficialTouchLayoutDuoXboxOneLocalID || id == kOfficialTouchLayoutDuoXbox360LocalID ||
++      id == kOfficialTouchLayoutDuoPS5LocalID) {
++    // ABT. An Xbox pad has the left stick above the D-pad; a PS5 pad the other way round.
++    // Sideways, nothing but the pause button lies on the middle, where a Duo folds.
++    const bool ps5 = id == kOfficialTouchLayoutDuoPS5LocalID;
++    AppendPlaces(&places, ShoulderRow(portrait));
++    if (portrait) {
++      AppendPlaces(&places, FaceDiamond(-1.75f, -4.5f, 0.92f, 1.0f));
++      places.push_back({"look_stick", 1, 1, -2.35f, -1.5f, 2.4f, 2.4f});
++      if (ps5) {
++        AppendPlaces(&places, DpadCross(1.6f, -4.5f, true));
++        places.push_back({"move_stick", -1, 1, 2.35f, -1.5f, 2.4f, 2.4f});
++        places.push_back({"touch_pad_button", 0, 1, 0.0f, -4.75f, 1.3f, 1.0f});
++        places.push_back({"left_thumb_button", 0, 1, -0.45f, -3.35f, 0.75f, 0.75f});
++        places.push_back({"right_thumb_button", 0, 1, 0.45f, -3.35f, 0.75f, 0.75f});
++      } else {
++        places.push_back({"move_stick", -1, 1, 1.45f, -4.5f, 2.4f, 2.4f});
++        AppendPlaces(&places, DpadCross(2.35f, -1.5f, true));
++        places.push_back({"left_thumb_button", 0, 1, -0.3f, -4.95f, 0.75f, 0.75f});
++        places.push_back({"right_thumb_button", 0, 1, -0.3f, -4.05f, 0.75f, 0.75f});
++      }
++    } else {
++      // Under Pause, not between the sticks: an open Duo is too narrow for that. These replace the
++      // shoulder row's places for the two.
++      places.push_back({"back_button", 0, -1, -0.75f, 1.65f, 1.15f, 0.78f});
++      places.push_back({"start_button", 0, -1, 0.75f, 1.65f, 1.15f, 0.78f});
++      AppendPlaces(&places, FaceDiamond(-1.75f, -3.6f, 0.88f, 0.98f));
++      places.push_back({"look_stick", 1, 1, -3.45f, -1.35f, 2.3f, 2.3f});
++      if (ps5) {
++        AppendPlaces(&places, DpadCross(1.6f, -3.7f, false));
++        places.push_back({"move_stick", -1, 1, 3.45f, -1.35f, 2.3f, 2.3f});
++        places.push_back({"touch_pad_button", 0, -1, -1.05f, 2.65f, 1.7f, 0.9f});
++      } else {
++        places.push_back({"move_stick", -1, 1, 1.75f, -3.7f, 2.4f, 2.4f});
++        AppendPlaces(&places, DpadCross(3.35f, -1.35f, false));
++      }
++      places.push_back({"left_thumb_button", -1, 1, 3.6f, -3.75f, 0.75f, 0.75f});
++      places.push_back({"right_thumb_button", 1, 1, -3.9f, -3.75f, 0.75f, 0.75f});
++    }
++  } else if (id == kOfficialTouchLayoutFPSCompactLocalID ||
++             id == kOfficialTouchLayoutFPSFullLocalID) {
+     // Shooters, as the PlayStation app lays out a pad: the stick and Fire under the thumbs, the
+     // face buttons above Fire, Aim above the stick (or beside it, under the D-pad). Fire and Aim
+     // are upright rounded keys, the shape of a trigger. Sideways Fire sits in the corner and the
+@@ -420,6 +518,9 @@ const IOSTouchOfficialLayoutPreset kOfficialTouchLayoutPresets[] = {
+     {kOfficialTouchLayoutArcadeDpadLocalID, "Arcade / D-Pad", &AddArcadeDpadControls},
+     {kOfficialTouchLayoutDrivingLocalID, "Driving", &AddDrivingControls},
+     {kOfficialTouchLayoutMinimalStarterLocalID, "Minimal Starter", &AddMinimalStarterControls},
++    {kOfficialTouchLayoutDuoXboxOneLocalID, "Xbox One", &AddDuoXboxOneControls},
++    {kOfficialTouchLayoutDuoXbox360LocalID, "Xbox 360", &AddDuoXbox360Controls},
++    {kOfficialTouchLayoutDuoPS5LocalID, "PS5", &AddDuoPS5Controls},
+ };
+ 
+ NSString* const kXeniaTouchLayoutGlobalDefaultLocalIDKey =
+@@ -522,9 +623,7 @@ std::string TouchLayoutBaseTemplateForTable(const toml::table& table) {
+ }
+ 
+ std::string DefaultOfficialTouchLayoutLocalID() {
+-  return UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad
+-             ? kOfficialTouchLayoutFPSFullLocalID
+-             : kOfficialTouchLayoutFPSCompactLocalID;
++  return kOfficialTouchLayoutDuoXboxOneLocalID;
+ }
+ 
+ IOSTouchLayoutModel MakeTouchLayoutSeedModelForTable(const toml::table& table) {
+diff --git a/src/xenia/ui/ios/touch/touch_layout_store_ios.mm b/src/xenia/ui/ios/touch/touch_layout_store_ios.mm
+index c9c3c88..bfc6ca7 100644
+--- a/src/xenia/ui/ios/touch/touch_layout_store_ios.mm
++++ b/src/xenia/ui/ios/touch/touch_layout_store_ios.mm
+@@ -244,6 +244,9 @@ void EnsureOfficialIOSTouchLayoutPresets() {
+       kOfficialTouchLayoutArcadeDpadLocalID,
+       kOfficialTouchLayoutDrivingLocalID,
+       kOfficialTouchLayoutMinimalStarterLocalID,
++      kOfficialTouchLayoutDuoXboxOneLocalID,
++      kOfficialTouchLayoutDuoXbox360LocalID,
++      kOfficialTouchLayoutDuoPS5LocalID,
+   };
+   const char* obsolete_official_layout_ids[] = {
+       "fps_standard",
+diff --git a/src/xenia/ui/ios/touch/touch_overlay_style_ios.mm b/src/xenia/ui/ios/touch/touch_overlay_style_ios.mm
+index ecdbda4..6856d38 100644
+--- a/src/xenia/ui/ios/touch/touch_overlay_style_ios.mm
++++ b/src/xenia/ui/ios/touch/touch_overlay_style_ios.mm
+@@ -11,6 +11,7 @@
+ 
+ #include <algorithm>
+ 
++#import "xenia/ui/ios/app/duo_player.h"
+ #import "xenia/ui/ios/shared/ios_theme.h"
+ 
+ using namespace xe::hid::touch;
+@@ -113,7 +114,7 @@ NSString* XeniaTouchVisibleControlLabelText(const IOSTouchControlDefinition& con
+ 
+ CALayer* XeniaTouchNewDeckGroundLayer() {
+   CALayer* ground = [[CALayer alloc] init];
+-  ground.backgroundColor = [UIColor colorWithRed:0.020 green:0.030 blue:0.040 alpha:1.0].CGColor;
++  ground.backgroundColor = [DuoLook deck].CGColor;
+   UIColor* low = [XeniaTheme accent];
+   UIColor* high = [XeniaTheme accentHover];
+   for (NSArray* colours : @[
+@@ -154,6 +155,7 @@ void XeniaTouchLayoutDeckGroundLayer(CALayer* ground, CGRect deck, CGFloat displ
+     return;
+   }
+   ground.frame = deck;
++  ground.backgroundColor = [DuoLook deck].CGColor;
+   const CGSize size = deck.size;
+   // Centre and reach of each glow, the reach a circle of so many points.
+   const CGFloat glows[2][3] = {{0.08, 0.92, 320.0}, {0.94, 0.72, 290.0}};

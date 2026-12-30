@@ -1,0 +1,141 @@
+name: Build ABT
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["abt.patch", "files/**", "XENIOS_COMMIT", ".github/workflows/build.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    name: Build the IPA
+    runs-on: xcode-27
+    timeout-minutes: 350
+    steps:
+      - name: Get XeniOS
+        uses: actions/checkout@v4
+        with:
+          repository: xenios-jp/XeniOS
+          ref: d2bf2ab1302b1a5ad5b03d892f88d6547ab5f1d5
+          persist-credentials: false
+
+      - name: Get ABT
+        uses: actions/checkout@v4
+        with:
+          path: duo
+          persist-credentials: false
+
+      - name: Add ABT to XeniOS
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(cat duo/XENIOS_COMMIT)" = "$(git rev-parse HEAD)"
+          git apply --check duo/abt.patch
+          git apply duo/abt.patch
+          cp -R duo/files/. .
+
+      - name: Select the newest Xcode 27
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Not a beta: 27.1 or later fills an iPhone Duo's screens to the edges.
+          xcode="$(ls -d /Applications/Xcode_27*.app | grep -vi beta | sort -V | tail -n 1)"
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install the Metal toolchain
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4 5; do
+            sudo xcodebuild -downloadComponent MetalToolchain && exit 0
+            sleep $((attempt * 30))
+          done
+          exit 1
+
+      - name: Download Slang
+        run: ./xenia-build.py slang
+
+      - uses: ./.github/actions/apple-dependencies
+
+      - name: Restore the compiler cache
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: abt-ccache-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: abt-ccache-
+
+      - name: Set up the compiler cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v ccache >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ccache
+          {
+            echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache"
+            echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}"
+            echo "CCACHE_NOHASHDIR=1"
+            echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime,modules"
+            echo "CCACHE_MAXSIZE=4G"
+            for lang in C CXX OBJC OBJCXX; do echo "CMAKE_${lang}_COMPILER_LAUNCHER=ccache"; done
+          } >> "$GITHUB_ENV"
+
+      - name: Build the shader tool
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-host --target xenia-shader-cc
+          tool="$(find "$PWD/build-host" -type f -name xenia-shader-cc -perm -u+x -print -quit)"
+          test -n "$tool"
+          echo "XENIA_SHADER_CC=$tool" >> "$GITHUB_ENV"
+
+      - name: Configure
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-ios -G "Ninja Multi-Config" \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 \
+            -DCMAKE_CONFIGURATION_TYPES=Release \
+            -DXENIA_BUILD_IOS_TRACE_APP=OFF \
+            -DXENIA_IOS_COMPATIBILITY_DATA_DIR="${GITHUB_WORKSPACE}/build/data_repos/game-compatibility" \
+            -DXENIA_IOS_HOST_SHADER_COMPILER="${XENIA_SHADER_CC}"
+
+      - name: Compile ABT's own code first
+        # Finds a mistake in it within minutes instead of at the end.
+        shell: bash
+        run: cmake --build build-ios --config Release --target xenia-ui-ios
+
+      - name: Build and package
+        shell: bash
+        env:
+          XENIOS_SKIP_SYMBOLS: "1"
+        run: |
+          ./tools/build_apple_release.sh --ios-build-dir build-ios --out scratch/artifacts \
+            --version 1.0.0 --build-number "${GITHUB_RUN_NUMBER}" --stage alpha \
+            --ios-bundle-id com.abtapp.ios
+          mv scratch/artifacts/xenios_ios_iphone_ipad.ipa scratch/artifacts/ABT.ipa
+
+      - name: Save the compiler cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: abt-ccache-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload the IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ABT
+          path: scratch/artifacts/ABT.ipa
+          if-no-files-found: error
