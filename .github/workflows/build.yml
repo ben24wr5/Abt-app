@@ -7,7 +7,7 @@ on:
     paths: ["abt.patch", "files/**", "XENIOS_COMMIT", ".github/workflows/build.yml"]
 
 permissions:
-  contents: read
+  contents: write  # to add the IPA to Releases
 
 concurrency:
   group: build-${{ github.ref }}
@@ -139,3 +139,28 @@ jobs:
           name: ABT
           path: scratch/artifacts/ABT.ipa
           if-no-files-found: error
+
+      - name: Add the IPA to Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: build-${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          cp LICENSE scratch/artifacts/LICENSE.txt
+          cat > notes.md <<'NOTES'
+          Test build of ABT, an unofficial app built on XeniOS.
+
+          - Sign and install `ABT.ipa` with a sideloading tool. It does not install by tapping it.
+          - Games need JIT.
+          - No game is included. Use a disc image made from a disc you own.
+          NOTES
+          # A re-run of the same build replaces its file.
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" scratch/artifacts/ABT.ipa scratch/artifacts/LICENSE.txt \
+              --clobber -R "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" scratch/artifacts/ABT.ipa scratch/artifacts/LICENSE.txt \
+              -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+              --title "ABT build ${GITHUB_RUN_NUMBER}" --notes-file notes.md
+          fi

@@ -15,8 +15,8 @@ No game, game artwork or console files are included. Use a disc image made from 
 
 ## Building
 
-Open **Actions > Build ABT > Run workflow**. When it finishes, download **ABT** from the
-bottom of the run's page. It holds `ABT.ipa`, which has to be signed and
+Open **Actions > Build ABT > Run workflow**. When it finishes, the app is in
+**Releases**. It holds `ABT.ipa`, which has to be signed and
 installed with a sideloading tool. Games need JIT.
 
 `files/` holds ABT's own code and icons, `abt.patch` its changes to XeniOS's files, and `XENIOS_COMMIT` the XeniOS version they apply to.
