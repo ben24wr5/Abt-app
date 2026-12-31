@@ -14,7 +14,7 @@ static constexpr uint32_t kDuoGameTitleId = 0x415608E4;
 
 typedef NS_ENUM(NSInteger, DuoGameState) {
   DuoGameStateNone = 0,   // no game added yet
-  DuoGameStateWrongGame,  // games were added, but not this one
+  DuoGameStateOtherGame,  // a game was added, but its id is not the expected one
   DuoGameStateReady,
 };
 
@@ -45,6 +45,8 @@ extern NSNotificationName const DuoLookDidChangeNotification;
 // |title|: the game's own title, read from the user's disc image; nil until it is added.
 - (void)setGameState:(DuoGameState)state title:(NSString*)title;
 - (void)setJITOn:(BOOL)on;
+// What the app has to say (an import that failed, say), shown here as this covers the library.
+- (void)showMessage:(NSString*)message;
 @end
 
 #endif  // XENIA_UI_IOS_APP_DUO_PLAYER_H_

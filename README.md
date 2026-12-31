@@ -23,7 +23,7 @@ installed with a sideloading tool. Games need JIT.
 
 ## Status
 
-Not yet compiled or tested on a phone.
+Builds. Not yet confirmed to run the game on a phone.
 
 ## Licence
 

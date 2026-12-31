@@ -327,7 +327,7 @@ typedef NS_ENUM(NSInteger, DuoSection) {
     case DuoSectionColours:
       return kDuoPresetCount + 1;
     default:
-      return 3;
+      return 4;
   }
 }
 
@@ -404,8 +404,8 @@ typedef NS_ENUM(NSInteger, DuoSection) {
       chosen = selected == NSNotFound;
     }
   } else {
-    NSArray<NSString*>* titles = @[ @"Choose ISO again", @"Turn on JIT", @"Emulator settings" ];
-    NSArray<NSString*>* images = @[ @"opticaldisc", @"bolt", @"gearshape" ];
+    NSArray<NSString*>* titles = @[ @"Choose ISO again", @"Use the ISO's folder", @"Turn on JIT", @"Emulator settings" ];
+    NSArray<NSString*>* images = @[ @"opticaldisc", @"folder", @"bolt", @"gearshape" ];
     cell.textLabel.text = titles[path.row];
     cell.imageView.image = [UIImage systemImageNamed:images[path.row]];
   }
@@ -455,6 +455,9 @@ typedef NS_ENUM(NSInteger, DuoSection) {
                                if (row == 0) {
                                  [host.documentImportCoordinator presentGameImportPicker];
                                } else if (row == 1) {
+                                 [host.documentImportCoordinator
+                                     presentExternalLibraryFolderPicker];
+                               } else if (row == 2) {
                                  [host turnOnJITTapped];
                                } else {
                                  [host openSettingsTapped:nil];
@@ -527,6 +530,8 @@ typedef NS_ENUM(NSInteger, DuoSection) {
   UIButton* icon_;
   UILabel* status_;
   UIButton* choose_;
+  UIButton* folder_;
+  UILabel* message_;
   UIButton* jit_;
   UIButton* settings_;
 }
@@ -561,11 +566,17 @@ typedef NS_ENUM(NSInteger, DuoSection) {
   status_.numberOfLines = 0;
 
   choose_ = [[self buttonWithTitle:@"Choose ISO" action:@selector(chooseISO)] retain];
+  folder_ = [[self buttonWithTitle:@"Use the ISO's folder" action:@selector(chooseFolder)] retain];
+  message_ = [[UILabel alloc] init];
+  message_.font = [UIFont systemFontOfSize:15];
+  message_.textAlignment = NSTextAlignmentCenter;
+  message_.numberOfLines = 0;
+  message_.hidden = YES;
   jit_ = [[self buttonWithTitle:@"Turn on JIT" action:@selector(turnOnJIT)] retain];
   settings_ = [[self buttonWithTitle:@"Settings" action:@selector(openSettings)] retain];
 
   UIStackView* stack = [[[UIStackView alloc]
-      initWithArrangedSubviews:@[ title_, icon_, status_, choose_, jit_, settings_ ]] autorelease];
+      initWithArrangedSubviews:@[ title_, icon_, status_, choose_, folder_, jit_, settings_, message_ ]] autorelease];
   stack.axis = UILayoutConstraintAxisVertical;
   stack.alignment = UIStackViewAlignmentCenter;
   stack.spacing = 14;
@@ -601,6 +612,8 @@ typedef NS_ENUM(NSInteger, DuoSection) {
   [icon_ release];
   [status_ release];
   [choose_ release];
+  [folder_ release];
+  [message_ release];
   [jit_ release];
   [settings_ release];
   [super dealloc];
@@ -631,22 +644,27 @@ typedef NS_ENUM(NSInteger, DuoSection) {
   icon_.layer.borderColor = [DuoLook highlight].CGColor;
   [icon_ setImage:[DuoLook iconPhoto] ?: DuoPlainIcon() forState:UIControlStateNormal];
   [self paintButton:choose_ strong:YES];
+  [self paintButton:folder_ strong:NO];
   [self paintButton:jit_ strong:YES];
+  message_.textColor = [DuoLook ink];
   [self paintButton:settings_ strong:NO];
 }
 
 - (void)refresh {
-  const BOOL ready = state_ == DuoGameStateReady;
+  // Any game that was added can be tried: a release from another region can have another id.
+  const BOOL ready = state_ != DuoGameStateNone;
   icon_.enabled = ready;
   icon_.alpha = ready ? 1.0 : 0.5;
-  choose_.hidden = ready;
+  choose_.hidden = state_ == DuoGameStateReady;
+  folder_.hidden = ready;
   jit_.hidden = !ready || jit_on_;
   switch (state_) {
     case DuoGameStateNone:
-      status_.text = @"Choose your game's ISO to start.\nYou only do this once.";
+      status_.text = @"Choose your game's ISO. ABT copies it, so it needs that much free space. "
+                     @"Or use the folder it is in, with no copy.";
       break;
-    case DuoGameStateWrongGame:
-      status_.text = @"That is a different game.\nChoose the ISO this app is made for.";
+    case DuoGameStateOtherGame:
+      status_.text = @"This may be a different game or version. You can still tap the icon to try it.";
       break;
     case DuoGameStateReady:
       status_.text = jit_on_ ? @"Tap the icon to play" : @"Turn on JIT, then tap the icon to play";
@@ -658,6 +676,11 @@ typedef NS_ENUM(NSInteger, DuoSection) {
   state_ = state;
   title_.text = title.length ? title : @"Your game";
   [self refresh];
+}
+
+- (void)showMessage:(NSString*)message {
+  message_.text = message;
+  message_.hidden = message.length == 0;
 }
 
 - (void)setJITOn:(BOOL)on {
@@ -676,6 +699,10 @@ typedef NS_ENUM(NSInteger, DuoSection) {
 
 - (void)chooseISO {
   [host_.documentImportCoordinator presentGameImportPicker];
+}
+
+- (void)chooseFolder {
+  [host_.documentImportCoordinator presentExternalLibraryFolderPicker];
 }
 
 - (void)turnOnJIT {

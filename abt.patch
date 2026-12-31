@@ -25,7 +25,7 @@ index 6b5088b..fceea97 100644
    app/ios_controller_navigation_coordinator.mm
    app/ios_app_delegate.h
 diff --git a/src/xenia/ui/ios/app/ios_main_view_controller.mm b/src/xenia/ui/ios/app/ios_main_view_controller.mm
-index 5e61ccf..43b8330 100644
+index 5e61ccf..adad38f 100644
 --- a/src/xenia/ui/ios/app/ios_main_view_controller.mm
 +++ b/src/xenia/ui/ios/app/ios_main_view_controller.mm
 @@ -9,6 +9,7 @@
@@ -44,7 +44,7 @@ index 5e61ccf..43b8330 100644
    // The Picture setting's banners: a second's tick while a game runs, the level last told, when
    // the view last changed size (a level change is told once that settles), and the slow watch.
    NSTimer* picture_timer_;
-@@ -1768,6 +1770,42 @@ static bool XeJITUsable() {
+@@ -1768,6 +1770,43 @@ static bool XeJITUsable() {
    [self refreshDashboardTiles];
    [self.launcherOverlayView setJITTurnsOnInApp:[XeniaIOSBuiltInJIT isReadyToUse]];
    self.launcherOverlayView.addMenu = [self libraryAddMenu];
@@ -64,19 +64,20 @@ index 5e61ccf..43b8330 100644
 +      return static_cast<NSInteger>(i);
 +    }
 +  }
-+  return NSNotFound;
++  // Not the expected id: the first game there is, rather than none.
++  return discovered_games_.empty() ? NSNotFound : 0;
 +}
 +
 +- (void)duoRefresh {
 +  const NSInteger index = [self duoGameIndex];
-+  if (index != NSNotFound) {
-+    [duo_start_view_ setGameState:DuoGameStateReady
-+                            title:ToNSString(discovered_games_[index].title)];
-+  } else {
-+    [duo_start_view_
-+        setGameState:discovered_games_.empty() ? DuoGameStateNone : DuoGameStateWrongGame
-+               title:nil];
++  if (index == NSNotFound) {
++    [duo_start_view_ setGameState:DuoGameStateNone title:nil];
++    return;
 +  }
++  const IOSDiscoveredGame& game = discovered_games_[index];
++  [duo_start_view_ setGameState:game.title_id == kDuoGameTitleId ? DuoGameStateReady
++                                                                 : DuoGameStateOtherGame
++                          title:ToNSString(game.title)];
 +}
 +
 +- (void)duoPlay {
@@ -87,7 +88,7 @@ index 5e61ccf..43b8330 100644
  }
  
  - (void)addGamesTapped {
-@@ -3365,6 +3403,7 @@ static bool XeJITUsable() {
+@@ -3365,6 +3404,7 @@ static bool XeJITUsable() {
  
  - (void)updateJITStatusIndicator {
    [self.launcherOverlayView setJITAcquired:self.jitAcquired];
@@ -95,7 +96,7 @@ index 5e61ccf..43b8330 100644
    if (self.jitAcquired) {
      [self.launcherOverlayView
          setJITStatusText:NSLocalizedString(@"JIT Enabled", @"Launcher status: JIT is enabled")];
-@@ -3676,6 +3715,7 @@ static bool XeJITUsable() {
+@@ -3676,6 +3716,7 @@ static bool XeJITUsable() {
    xe::ui::PublishIOSLibraryToDashboard(discovered_games_);
  
    [self refreshLauncherGameSnapshots];
@@ -103,7 +104,7 @@ index 5e61ccf..43b8330 100644
    NSInteger focused_game_index = self.controllerNavigationCoordinator.focusedGameIndex;
    if (discovered_games_.empty()) {
      focused_game_index = -1;
-@@ -6521,6 +6561,12 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
+@@ -6521,6 +6562,12 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
                   self.touchControlsOverlay xeniaTouchUsesAnchoredPlacement];
  }
  
@@ -116,7 +117,7 @@ index 5e61ccf..43b8330 100644
  - (void)applyMetalViewLayout {
    if (!self.metalView) {
      return;
-@@ -6550,7 +6596,10 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
+@@ -6550,7 +6597,10 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
          const CGFloat above =
              xe::ui::TouchUprightPictureHeightAboveControls(parent, self.view.safeAreaInsets);
          if (above >= parent.size.width * 9.0 / 16.0) {
@@ -128,7 +129,7 @@ index 5e61ccf..43b8330 100644
          }
        }
        fill_aspect = XeniaIOSUprightFillAspect(parent.size, height);
-@@ -6594,9 +6643,16 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
+@@ -6594,9 +6644,16 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
    }
    // The built-in touch layouts keep their upright controls below the picture.
    if (self.touchControlsOverlay) {
@@ -147,6 +148,14 @@ index 5e61ccf..43b8330 100644
      [self.touchControlsOverlay layoutIfNeeded];
    }
    // The frame rate counter, clear of the touch controls where they now are.
+@@ -7565,6 +7622,7 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
+   if (message.length == 0) {
+     return;
+   }
++  [duo_start_view_ showMessage:message];
+   NSString* lower = [message lowercaseString];
+   XeniaIOSStatusToastStyle style = XeniaIOSStatusToastStyleInfo;
+   if ([lower rangeOfString:@"failed"].location != NSNotFound ||
 diff --git a/src/xenia/ui/ios/app/ios_main_view_controller_private.h b/src/xenia/ui/ios/app/ios_main_view_controller_private.h
 index a0f1705..ff12c84 100644
 --- a/src/xenia/ui/ios/app/ios_main_view_controller_private.h
@@ -160,6 +169,148 @@ index a0f1705..ff12c84 100644
  - (void)presentGameActionsSheetForIndex:(size_t)game_index;
  - (void)presentGameSettingsSheetForIndex:(size_t)game_index;
  - (void)presentGameTouchLayoutSheetForIndex:(size_t)game_index;
+diff --git a/src/xenia/ui/ios/launcher/ios_document_import_coordinator.h b/src/xenia/ui/ios/launcher/ios_document_import_coordinator.h
+index 67da82e..62e31b8 100644
+--- a/src/xenia/ui/ios/launcher/ios_document_import_coordinator.h
++++ b/src/xenia/ui/ios/launcher/ios_document_import_coordinator.h
+@@ -20,6 +20,9 @@
+ 
+ - (instancetype)initWithHost:(XeniaViewController*)host;
+ - (void)presentGameImportPicker;
++// Has Files make the copy: for a file this app may not open where it is, as can happen when the
++// app was signed by a sideloading tool.
++- (void)presentGameCopyPicker;
+ - (void)presentExternalLibraryFolderPicker;
+ // Games, folders of games and saves, picked or dropped on a Mac's window: nothing is copied but
+ // saves.
+diff --git a/src/xenia/ui/ios/launcher/ios_document_import_coordinator.mm b/src/xenia/ui/ios/launcher/ios_document_import_coordinator.mm
+index 43208d8..ac604a3 100644
+--- a/src/xenia/ui/ios/launcher/ios_document_import_coordinator.mm
++++ b/src/xenia/ui/ios/launcher/ios_document_import_coordinator.mm
+@@ -11,7 +11,9 @@
+ 
+ #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+ 
++#include <fcntl.h>
+ #include <objc/message.h>
++#include <unistd.h>
+ #include <chrono>
+ #include <cstdint>
+ #include <thread>
+@@ -55,6 +57,7 @@ void AddFilenameExtensionContentType(NSMutableArray<UTType*>* content_types, NSS
+   IOSDocumentImportMode _mode;
+   BOOL _importInProgress;
+   BOOL _macGamesPanelOpen;
++  BOOL _pickedCopies;
+ }
+ 
+ - (instancetype)initWithHost:(XeniaViewController*)host {
+@@ -79,7 +82,81 @@ void AddFilenameExtensionContentType(NSMutableArray<UTType*>* content_types, NSS
+   return _host.gameStopInProgress;
+ }
+ 
++- (void)presentGameCopyPicker {
++  if ([self waitsForGameToStop]) {
++    return;
++  }
++  UIDocumentPickerViewController* picker =
++      [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[ UTTypeItem ]
++                                                                  asCopy:YES];
++  picker.delegate = self;
++  picker.allowsMultipleSelection = NO;
++  picker.shouldShowFileExtensions = YES;
++  _pickedCopies = YES;
++  [self presentDocumentPicker:picker mode:IOSDocumentImportMode::kGameImport attemptsLeft:6];
++  [picker release];
++}
++
++// Files' own copy is moved into Documents, from where the import is a rename.
++- (void)importCopiedGameAtURL:(NSURL*)url {
++  NSString* folder = ToNSString(xe_get_ios_documents_path().string());
++  NSString* name = url.lastPathComponent;
++  NSString* target = [folder stringByAppendingPathComponent:name];
++  for (int n = 2; [[NSFileManager defaultManager] fileExistsAtPath:target]; ++n) {
++    target = [folder
++        stringByAppendingPathComponent:[NSString
++                                           stringWithFormat:@"%@ %d.%@",
++                                                            name.stringByDeletingPathExtension, n,
++                                                            name.pathExtension]];
++  }
++  NSError* error = nil;
++  if (![[NSFileManager defaultManager] moveItemAtURL:url
++                                               toURL:[NSURL fileURLWithPath:target]
++                                               error:&error]) {
++    [self showAlert:NSLocalizedString(@"Import Failed", nil) message:error.localizedDescription];
++    return;
++  }
++  [self importGameAtURL:[NSURL fileURLWithPath:target]];
++}
++
++// False, having said why, for a file that can't be imported as it is.
++- (BOOL)canImportPickedURL:(NSURL*)url {
++  NSString* extension = url.pathExtension.lowercaseString;
++  if ([@[ @"zip", @"7z", @"rar" ] containsObject:extension]) {
++    [self showAlert:@"This Is Not an ISO Yet"
++            message:[NSString stringWithFormat:@"%@ is a compressed file. Extract it first, then "
++                                               @"choose the .iso file that was inside.",
++                                               url.lastPathComponent]];
++    return NO;
++  }
++  const BOOL scoped = [url startAccessingSecurityScopedResource];
++  const int file = open(url.fileSystemRepresentation, O_RDONLY | O_CLOEXEC);
++  if (file >= 0) {
++    close(file);
++  }
++  if (scoped) {
++    [url stopAccessingSecurityScopedResource];
++  }
++  if (file >= 0) {
++    return YES;
++  }
++  UIAlertController* alert =
++      XEAlert(@"Could Not Open That File",
++              @"ABT is not allowed to open it where it is. Choose it again, and your phone will "
++              @"make a copy for ABT. A big ISO can take a few minutes.");
++  XEAddAlertButton(alert, @"Choose Again", UIAlertActionStyleDefault, ^{
++    [self presentGameCopyPicker];
++  });
++  XEAddCancelButton(alert, nil);
++  [self presentOpenSheet:alert
++            attemptsLeft:20
++                 abandon:^{
++                 }];
++  return NO;
++}
++
+ - (void)presentGameImportPicker {
++  _pickedCopies = NO;
+   if ([self waitsForGameToStop]) {
+     return;
+   }
+@@ -671,6 +748,15 @@ void AddFilenameExtensionContentType(NSMutableArray<UTType*>* content_types, NSS
+   }
+   const BOOL link = _mode == IOSDocumentImportMode::kExternalLibraryFolder;
+   _mode = IOSDocumentImportMode::kGameImport;
++  const BOOL copies = _pickedCopies;
++  _pickedCopies = NO;
++  if (!link && ![self canImportPickedURL:url]) {
++    return;
++  }
++  if (!link && copies) {
++    [self importCopiedGameAtURL:url];
++    return;
++  }
+   [self importSavesFromURLs:urls
+                      others:^(NSArray<NSURL*>* rest) {
+                        for (NSURL* other in link ? rest
+@@ -826,6 +912,7 @@ void AddFilenameExtensionContentType(NSMutableArray<UTType*>* content_types, NSS
+ 
+ - (void)documentPickerWasCancelled:(UIDocumentPickerViewController* __unused)controller {
+   XELOGI("iOS: Document picker cancelled");
++  _pickedCopies = NO;
+   if (_mode == IOSDocumentImportMode::kTouchLayoutImport) {
+     _mode = IOSDocumentImportMode::kGameImport;
+     [_host touchLayoutImportCancelled];
 diff --git a/src/xenia/ui/ios/touch/touch_layout_library_ios.h b/src/xenia/ui/ios/touch/touch_layout_library_ios.h
 index 4da6237..9570825 100644
 --- a/src/xenia/ui/ios/touch/touch_layout_library_ios.h
