@@ -25,7 +25,7 @@ index 6b5088b..fceea97 100644
    app/ios_controller_navigation_coordinator.mm
    app/ios_app_delegate.h
 diff --git a/src/xenia/ui/ios/app/ios_main_view_controller.mm b/src/xenia/ui/ios/app/ios_main_view_controller.mm
-index 5e61ccf..adad38f 100644
+index 5e61ccf..4ab5657 100644
 --- a/src/xenia/ui/ios/app/ios_main_view_controller.mm
 +++ b/src/xenia/ui/ios/app/ios_main_view_controller.mm
 @@ -9,6 +9,7 @@
@@ -44,7 +44,7 @@ index 5e61ccf..adad38f 100644
    // The Picture setting's banners: a second's tick while a game runs, the level last told, when
    // the view last changed size (a level change is told once that settles), and the slow watch.
    NSTimer* picture_timer_;
-@@ -1768,6 +1770,43 @@ static bool XeJITUsable() {
+@@ -1768,6 +1770,54 @@ static bool XeJITUsable() {
    [self refreshDashboardTiles];
    [self.launcherOverlayView setJITTurnsOnInApp:[XeniaIOSBuiltInJIT isReadyToUse]];
    self.launcherOverlayView.addMenu = [self libraryAddMenu];
@@ -80,6 +80,17 @@ index 5e61ccf..adad38f 100644
 +                          title:ToNSString(game.title)];
 +}
 +
++- (void)duoCheckFolder {
++  [duo_start_view_ showMessage:@"Looking for your game..."];
++  [self refreshImportedGamesAsyncWithScannedGamesCompletion:^(
++            const std::vector<IOSDiscoveredGame>& games) {
++    [duo_start_view_
++        showMessage:games.empty() ? @"No game there yet. In Files, move the .iso into "
++                                    @"On My iPhone > ABT, then check again."
++                                  : @"Found your game."];
++  }];
++}
++
 +- (void)duoPlay {
 +  const NSInteger index = [self duoGameIndex];
 +  if (index != NSNotFound) {
@@ -88,7 +99,7 @@ index 5e61ccf..adad38f 100644
  }
  
  - (void)addGamesTapped {
-@@ -3365,6 +3404,7 @@ static bool XeJITUsable() {
+@@ -3365,6 +3415,7 @@ static bool XeJITUsable() {
  
  - (void)updateJITStatusIndicator {
    [self.launcherOverlayView setJITAcquired:self.jitAcquired];
@@ -96,7 +107,7 @@ index 5e61ccf..adad38f 100644
    if (self.jitAcquired) {
      [self.launcherOverlayView
          setJITStatusText:NSLocalizedString(@"JIT Enabled", @"Launcher status: JIT is enabled")];
-@@ -3676,6 +3716,7 @@ static bool XeJITUsable() {
+@@ -3676,6 +3727,7 @@ static bool XeJITUsable() {
    xe::ui::PublishIOSLibraryToDashboard(discovered_games_);
  
    [self refreshLauncherGameSnapshots];
@@ -104,7 +115,7 @@ index 5e61ccf..adad38f 100644
    NSInteger focused_game_index = self.controllerNavigationCoordinator.focusedGameIndex;
    if (discovered_games_.empty()) {
      focused_game_index = -1;
-@@ -6521,6 +6562,12 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
+@@ -6521,6 +6573,12 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
                   self.touchControlsOverlay xeniaTouchUsesAnchoredPlacement];
  }
  
@@ -117,7 +128,7 @@ index 5e61ccf..adad38f 100644
  - (void)applyMetalViewLayout {
    if (!self.metalView) {
      return;
-@@ -6550,7 +6597,10 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
+@@ -6550,7 +6608,10 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
          const CGFloat above =
              xe::ui::TouchUprightPictureHeightAboveControls(parent, self.view.safeAreaInsets);
          if (above >= parent.size.width * 9.0 / 16.0) {
@@ -129,7 +140,7 @@ index 5e61ccf..adad38f 100644
          }
        }
        fill_aspect = XeniaIOSUprightFillAspect(parent.size, height);
-@@ -6594,9 +6644,16 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
+@@ -6594,9 +6655,16 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
    }
    // The built-in touch layouts keep their upright controls below the picture.
    if (self.touchControlsOverlay) {
@@ -148,7 +159,7 @@ index 5e61ccf..adad38f 100644
      [self.touchControlsOverlay layoutIfNeeded];
    }
    // The frame rate counter, clear of the touch controls where they now are.
-@@ -7565,6 +7622,7 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
+@@ -7565,6 +7633,7 @@ static constexpr NSUInteger kXeniaIOSTouchLayoutURLMaxLength = 2048;
    if (message.length == 0) {
      return;
    }
@@ -157,15 +168,17 @@ index 5e61ccf..adad38f 100644
    XeniaIOSStatusToastStyle style = XeniaIOSStatusToastStyleInfo;
    if ([lower rangeOfString:@"failed"].location != NSNotFound ||
 diff --git a/src/xenia/ui/ios/app/ios_main_view_controller_private.h b/src/xenia/ui/ios/app/ios_main_view_controller_private.h
-index a0f1705..ff12c84 100644
+index a0f1705..201ebd5 100644
 --- a/src/xenia/ui/ios/app/ios_main_view_controller_private.h
 +++ b/src/xenia/ui/ios/app/ios_main_view_controller_private.h
-@@ -122,6 +122,8 @@
+@@ -122,6 +122,10 @@
  - (void)convertSuggestedGames;
  - (void)dismissZarSuggestion;
  - (void)launchGameAtIndex:(NSUInteger)index;
 +// ABT: starts its one game.
 +- (void)duoPlay;
++// Looks again for a game in this app's own folder in Files, and says what it found.
++- (void)duoCheckFolder;
  - (void)presentGameActionsSheetForIndex:(size_t)game_index;
  - (void)presentGameSettingsSheetForIndex:(size_t)game_index;
  - (void)presentGameTouchLayoutSheetForIndex:(size_t)game_index;

@@ -453,7 +453,7 @@ typedef NS_ENUM(NSInteger, DuoSection) {
     [self dismissViewControllerAnimated:YES
                              completion:^{
                                if (row == 0) {
-                                 [host.documentImportCoordinator presentGameImportPicker];
+                                 [host.documentImportCoordinator presentGameCopyPicker];
                                } else if (row == 1) {
                                  [host.documentImportCoordinator
                                      presentExternalLibraryFolderPicker];
@@ -577,7 +577,7 @@ typedef NS_ENUM(NSInteger, DuoSection) {
   status_.numberOfLines = 0;
 
   choose_ = [[self buttonWithTitle:@"Choose ISO" action:@selector(chooseISO)] retain];
-  folder_ = [[self buttonWithTitle:@"Use the ISO's folder" action:@selector(chooseFolder)] retain];
+  folder_ = [[self buttonWithTitle:@"Check ABT's folder" action:@selector(checkFolder)] retain];
   message_ = [[UILabel alloc] init];
   message_.font = [UIFont systemFontOfSize:15];
   message_.textAlignment = NSTextAlignmentCenter;
@@ -671,8 +671,8 @@ typedef NS_ENUM(NSInteger, DuoSection) {
   jit_.hidden = !ready || jit_on_;
   switch (state_) {
     case DuoGameStateNone:
-      status_.text = @"Choose your game's ISO. ABT copies it, so it needs that much free space. "
-                     @"Or use the folder it is in, with no copy.";
+      status_.text = @"Tap Choose ISO and pick your game. Or, in the Files app, move the ISO into "
+                     @"On My iPhone > ABT, then tap Check ABT's folder.";
       break;
     case DuoGameStateOtherGame:
       status_.text = @"This may be a different game or version. You can still tap the icon to try it.";
@@ -704,11 +704,12 @@ typedef NS_ENUM(NSInteger, DuoSection) {
 }
 
 - (void)chooseISO {
-  [host_.documentImportCoordinator presentGameImportPicker];
+  // As a copy: in an app signed by a sideloading tool, Open does nothing in the other picker.
+  [host_.documentImportCoordinator presentGameCopyPicker];
 }
 
-- (void)chooseFolder {
-  [host_.documentImportCoordinator presentExternalLibraryFolderPicker];
+- (void)checkFolder {
+  [host_ duoCheckFolder];
 }
 
 - (void)turnOnJIT {
