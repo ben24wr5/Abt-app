@@ -522,6 +522,17 @@ typedef NS_ENUM(NSInteger, DuoSection) {
 
 #pragma mark - Start screen
 
+// Rounds its own corners, once it has its size.
+@interface DuoIconButton : UIButton
+@end
+
+@implementation DuoIconButton
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  self.layer.cornerRadius = self.bounds.size.width * 0.225;
+}
+@end
+
 @implementation DuoStartView {
   XeniaViewController* host_;  // not retained: this view is in its view
   DuoGameState state_;
@@ -550,7 +561,7 @@ typedef NS_ENUM(NSInteger, DuoSection) {
   title_.numberOfLines = 0;
   title_.text = @"Your game";
 
-  icon_ = [[UIButton buttonWithType:UIButtonTypeCustom] retain];
+  icon_ = [[DuoIconButton buttonWithType:UIButtonTypeCustom] retain];
   icon_.accessibilityLabel = @"Play";
   icon_.clipsToBounds = YES;
   icon_.layer.cornerCurve = kCACornerCurveContinuous;
@@ -686,11 +697,6 @@ typedef NS_ENUM(NSInteger, DuoSection) {
 - (void)setJITOn:(BOOL)on {
   jit_on_ = on;
   [self refresh];
-}
-
-- (void)layoutSubviews {
-  [super layoutSubviews];
-  icon_.layer.cornerRadius = icon_.bounds.size.width * 0.225;
 }
 
 - (void)play {

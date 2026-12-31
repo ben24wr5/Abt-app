@@ -311,6 +311,21 @@ index 43208d8..ac604a3 100644
    if (_mode == IOSDocumentImportMode::kTouchLayoutImport) {
      _mode = IOSDocumentImportMode::kGameImport;
      [_host touchLayoutImportCancelled];
+diff --git a/src/xenia/ui/ios/shared/ios_update_check.mm b/src/xenia/ui/ios/shared/ios_update_check.mm
+index d127d87..31efc35 100644
+--- a/src/xenia/ui/ios/shared/ios_update_check.mm
++++ b/src/xenia/ui/ios/shared/ios_update_check.mm
+@@ -229,7 +229,9 @@ BOOL xe_is_development_build(void) {
+   // The CMake placeholder (1.0 / build 1) means the bundle was not stamped by
+   // tools/build_apple_release.sh. Real builds carry the commit-count build
+   // number, so a build number of 1 (or 0) marks a local/dev build.
+-  return xe_current_app_build_number() <= 1;
++  // ABT numbers its own builds, and a XeniOS release would replace it with another app, so it
++  // never offers one.
++  return YES;
+ }
+ 
+ NSInteger xe_compare_app_versions(NSString* lhs_version, long long lhs_build, NSString* rhs_version,
 diff --git a/src/xenia/ui/ios/touch/touch_layout_library_ios.h b/src/xenia/ui/ios/touch/touch_layout_library_ios.h
 index 4da6237..9570825 100644
 --- a/src/xenia/ui/ios/touch/touch_layout_library_ios.h
